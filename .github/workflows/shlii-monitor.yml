@@ -1,0 +1,47 @@
+name: shlii-monitor
+
+on:
+  schedule:
+    # Every 10 minutes. NOTE: GitHub cron is best-effort — runs are frequently
+    # delayed (sometimes 10–30+ min) and may be skipped under platform load.
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}   # allow manual runs (and a first baseline run)
+
+# Never let two runs race on the committed snapshot.
+concurrency:
+  group: shlii-monitor
+  cancel-in-progress: false
+
+permissions:
+  contents: write          # required to commit shlii.json back to the repo
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run monitor
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # ALERT_ON_BECOMES_FREE: "0"   # uncomment for strict "new + free" only
+        run: python shlii_monitor.py
+
+      - name: Commit snapshot if changed
+        run: |
+          if [[ -n "$(git status --porcelain shlii.json)" ]]; then
+            git config user.name  "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add shlii.json
+            git commit -m "chore: update shlii.json [skip ci]"
+            git push
+          else
+            echo "snapshot unchanged"
+          fi
